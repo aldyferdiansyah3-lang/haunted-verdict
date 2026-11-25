@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ------------------------------------------------------------------ */
+/* Global base                                                          */
+/* ------------------------------------------------------------------ */
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    /* Prevent horizontal overflow on narrow viewports */
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: #14101F;
+    color: #F4F1EA;
+    /* Prevent horizontal overflow on narrow viewports (Req 10.4) */
+    overflow-x: hidden;
+    min-width: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Fog gradient — fixed overlay at bottom edge                          */
+/* Steering: "soft fog gradient at the screen's bottom edge"           */
+/* ------------------------------------------------------------------ */
+@layer utilities {
+  .fog-overlay {
+    pointer-events: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 180px;
+    background: linear-gradient(
+      to top,
+      rgba(20, 16, 31, 0.95) 0%,
+      rgba(36, 27, 58, 0.5) 50%,
+      transparent 100%
+    );
+    z-index: 10;
+  }
+}
