@@ -16,6 +16,12 @@ button, and a How to Play view round out the experience.
 **Client-only** — no account, no server. All progress is saved in browser
 `localStorage` and survives page refreshes.
 
+## Play it live
+
+**https://haunted-verdict.vercel.app**
+
+Source: https://github.com/aldyferdiansyah3-lang/haunted-verdict
+
 ---
 
 ## Running locally

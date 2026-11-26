@@ -28,3 +28,4 @@ lerna-debug.log*
 # Env
 .env
 .env.*
+.vercel

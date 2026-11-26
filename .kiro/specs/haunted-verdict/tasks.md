@@ -58,7 +58,7 @@
     doc; make the test script run unit + property tests.
   - _Requirements: 1.2, 2.2, 3.3, 3.5, 4.4, 5.3, 8.1_
 
-- [ ] 11. Build, deploy, and submission polish
+- [x] 11. Build, deploy, and submission polish
   - Production build passes; deploy the static site to Vercel; verify the
     live URL on desktop and mobile.
   - Finalize `README.md` (what it is, how to run locally, how Kiro was used).
