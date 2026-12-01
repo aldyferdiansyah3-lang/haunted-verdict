@@ -1,9 +1,14 @@
 /**
  * Haunted Verdict — thin votes endpoint (Requirement 11.3)
  *
- * GET  /api/votes?id=hv-001        → { votesA, votesB }  (real aggregate)
+ * GET  /api/votes?id=hv-001        → { votesA, votesB, store }  (real aggregate)
  * POST /api/votes { id, choice }   → records one anonymous vote, returns
- *                                    the updated aggregate.
+ *                                    the updated aggregate + store + counted.
+ *
+ * `store` names the active storage adapter — "redis" when the Upstash
+ * REST env vars are configured, "memory" for the ephemeral per-instance
+ * tally — so the write-up's storage claims are verifiable from the
+ * response itself instead of taken on faith.
  *
  * Zero-auth by design (the game has no accounts). Defences are validation
  * and rate limiting, not identity:
@@ -34,6 +39,9 @@ const memory = new Map() // id -> { votesA, votesB }
 const storeUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || ''
 const storeToken = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || ''
 const useRestStore = Boolean(storeUrl && storeToken)
+
+/** Public name of the active store, reported in every aggregate response. */
+const storeKind = useRestStore ? 'redis' : 'memory'
 
 async function restCommand(command) {
   const res = await fetch(storeUrl, {
@@ -116,7 +124,7 @@ export default async function handler(req, res) {
         return res.status(429).json({ error: 'rate limited' })
       }
       const agg = await getAggregate(id)
-      return res.status(200).json(agg)
+      return res.status(200).json({ ...agg, store: storeKind })
     }
 
     if (req.method === 'POST') {
@@ -141,7 +149,7 @@ export default async function handler(req, res) {
         return res.status(429).json({ error: 'rate limited' })
       }
       const agg = await addVote(id, choice)
-      return res.status(200).json(agg)
+      return res.status(200).json({ ...agg, store: storeKind })
     }
 
     return res.status(405).json({ error: 'method not allowed' })
