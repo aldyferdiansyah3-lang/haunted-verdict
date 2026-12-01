@@ -35,6 +35,22 @@ Source: https://github.com/aldyferdiansyah3-lang/haunted-verdict
 
 ---
 
+## Architecture
+
+![Haunted Verdict architecture](docs/architecture.png)
+
+One screen, one rule: **the first network call is the vote itself.** The
+pre-vote page fetches nothing — Verdi's whisper is computed from the local
+Semantic Prior — and the real aggregate arrives only as the response to
+the player's own vote POST. The endpoint validates, rate-limits, and
+dedups (one vote per IP per dilemma per day) before counting; the prior
+enters the merge as just 10 pseudo-votes, so a handful of real players
+can overturn it; and every response names its store
+(`store: "redis" | "memory"`). Any failure degrades to the prior — the
+game never dead-ends.
+
+---
+
 ## Running locally
 
 ```bash
@@ -63,7 +79,9 @@ Requires **Node 18+**.
 ```
 api/
   votes.js            Thin serverless votes endpoint (validation, rate limit,
+                      per-IP/per-dilemma dedup, store named in every response,
                       Upstash REST store via env, in-memory fallback)
+  votes.test.js       Endpoint tests (store field, dedup semantics)
 src/
   components/       React UI components
     App.tsx           Root with tab navigation
@@ -96,6 +114,9 @@ src/
 .kiro/
   specs/haunted-verdict/   requirements.md, design.md, tasks.md
   steering/haunted-ui.md   Visual identity guide (applied to every component)
+                           + blind-vote integrity rules (no pre-vote tallies)
+  hooks/                   prior-guard (Property 8 on bank/prior edits),
+                           test-on-save (full suite on source edits)
   mcp.json                 Playwright MCP server configuration (no secrets)
   mcp-audit.md             DOM leak audit log (Requirement 2.1, 25/25 checks)
 ```
