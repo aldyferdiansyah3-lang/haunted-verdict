@@ -13,8 +13,19 @@ Consecutive majority calls grow your **candle streak**. A top-5 leaderboard of
 Rival Spirits keeps the competition haunted. Yesterday's verdict, a share
 button, and a How to Play view round out the experience.
 
-**Client-only** — no account, no server. All progress is saved in browser
-`localStorage` and survives page refreshes.
+**The crowd is real.** Votes are anonymously aggregated by a thin serverless
+endpoint and blended with a content-derived Semantic Prior (Bayesian
+smoothing), so the split you are calling is made of actual players — and the
+game still works fully offline on the prior alone. No account, ever: player
+progress lives in browser `localStorage` and survives page refreshes.
+
+**December polish — the costume became mechanics:** Verdi whispers a
+*controversy tell* before you vote (how divided the crowd is — never which
+side leads), the vote options sit under a candlelight shroud and take a
+wax-seal stamp when chosen, the **Crypt Archive** offers in-memory practice
+rounds on past dilemmas that never touch your score, and a spoiler-free
+Wordle-style share card keeps today's dilemma secret. See
+`.kiro/specs/haunted-verdict/` Requirements 11–12 and `.kiro/mcp-audit.md`.
 
 ## Play it live
 
@@ -50,11 +61,15 @@ Requires **Node 18+**.
 ## Project layout
 
 ```
+api/
+  votes.js            Thin serverless votes endpoint (validation, rate limit,
+                      Upstash REST store via env, in-memory fallback)
 src/
   components/       React UI components
     App.tsx           Root with tab navigation
     Atmosphere.tsx    Fog gradient + ember particles
-    DilemmaCard.tsx   Blind A/B vote card
+    CryptArchive.tsx  Past dilemmas as tombstones; in-memory practice rounds
+    DilemmaCard.tsx   Blind A/B vote card (candlelight shroud + wax seal)
     Header.tsx        Points + candle-streak display
     HowToPlay.tsx     3-step rules view
     Leaderboard.tsx   Top-5 + pinned player row
@@ -63,19 +78,26 @@ src/
     YesterdayCard.tsx Yesterday's dilemma and split
   data/
     dilemmas.ts       50 dilemmas, IDs hv-001…hv-050
+    priors.ts         Semantic Prior table — content-keyed majority estimates
   lib/
-    crowd.ts          CrowdProvider interface + seeded FNV-1a baseline
+    ambience.ts       Optional Web Audio atmosphere (generated, off by default)
+    controversy.ts    Verdi's controversy tell (margin-only, side-symmetric)
+    crowd.ts          CrowdProvider interface + seeded baseline (test oracle)
     date.ts           UTC day helpers, rotation, countdown
-    game.ts           Pure vote logic: scoring, verdict
-    properties.test.ts  fast-check property tests (7 correctness properties)
+    game.ts           Pure vote logic: scoring, verdict (provider-injectable)
+    liveCrowd.ts      LiveCrowdProvider: prior + real votes, Bayesian merge,
+                      strict-timeout fetch, total offline fallback
+    properties.test.ts  fast-check property tests (8 correctness properties)
     rivals.ts         Rival Spirit definitions + deterministic score-for-date
-    share.ts          Share text builder + Web Share API / clipboard fallback
+    share.ts          Share builders (full + spoiler-free) + Web Share/clipboard
     store.ts          localStorage load/save with corruption-safe defaults
     streak.ts         Streak update + on-load reconciliation rules
   types.ts            Shared TypeScript interfaces
 .kiro/
   specs/haunted-verdict/   requirements.md, design.md, tasks.md
   steering/haunted-ui.md   Visual identity guide (applied to every component)
+  mcp.json                 Playwright MCP server configuration (no secrets)
+  mcp-audit.md             DOM leak audit log (Requirement 2.1, 25/25 checks)
 ```
 
 ---
@@ -123,6 +145,18 @@ properties from `design.md` against arbitrary inputs — covering rotation
 determinism, scoring invariants, streak bounds, percentage arithmetic, baseline
 stability, and rival-score monotonicity.
 
+### 5. The December polish — spec-first again, plus MCP
+
+The post-submission polish (tasks 12–16 in `tasks.md`) was run the same way:
+Requirements 11–12 and an eighth correctness property were written into the
+spec first, then implemented. A custom-agent analysis pass produced the
+Semantic Prior table from the dilemmas' text. **Playwright MCP**
+(`.kiro/mcp.json`) audited the rendered DOM against the blind-vote
+requirement — online and offline scenarios, 25/25 checks, logged in
+`.kiro/mcp-audit.md`. With MCP, all six Kiro features (specs, steering,
+hooks, custom agents, MCP, property-based testing) are exercised in this
+repo. The suite now runs **146 tests, all green**.
+
 ---
 
 ## Tech stack
@@ -133,8 +167,9 @@ stability, and rival-score monotonicity.
 | Bundler | Vite 6 |
 | Styling | Tailwind CSS 3 (custom haunted palette) |
 | Fonts | Cinzel Decorative (display) + Inter (body) via Google Fonts |
-| Testing | Vitest + fast-check |
-| Persistence | `localStorage` (no backend) |
+| Testing | Vitest + fast-check (146 tests) |
+| Persistence | `localStorage` for player state (no backend) |
+| Crowd aggregate | Vercel serverless function + Upstash Redis (env-configured); Semantic Prior fallback offline |
 
 ---
 

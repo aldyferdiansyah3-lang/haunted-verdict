@@ -97,7 +97,7 @@
     silent by default.
   - _Requirements: 12.1–12.5, 2.1_
 
-- [ ] 16. MCP integration + audit
+- [x] 16. MCP integration + audit
   - Playwright MCP configured in `.kiro/mcp.json` (no secrets) and used to
     audit the pre-vote DOM: no percentages, counts, or split hints may
     render before voting (Requirement 2.1). Findings logged in
