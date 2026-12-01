@@ -168,7 +168,7 @@ export async function postVoteAndAggregate(
     if (!res.ok) return null
     const data: unknown = await res.json()
     if (!isValidSplit(data)) return null
-    const counted = (data as Record<string, unknown>).counted
+    const counted = (data as unknown as { counted?: unknown }).counted
     return {
       aggregate: { votesA: data.votesA, votesB: data.votesB },
       counted: counted !== false,
