@@ -181,7 +181,7 @@ gained teeth — a prior-guard hook runs Property 8 whenever the dilemma
 bank or the prior table is edited, next to the test-on-save runner.
 With MCP, all six Kiro features (specs, steering,
 hooks, custom agents, MCP, property-based testing) are exercised in this
-repo. The suite now runs **146 tests, all green**.
+repo. The suite now runs **160 tests, all green**.
 
 ---
 
@@ -193,7 +193,7 @@ repo. The suite now runs **146 tests, all green**.
 | Bundler | Vite 6 |
 | Styling | Tailwind CSS 3 (custom haunted palette) |
 | Fonts | Cinzel Decorative (display) + Inter (body) via Google Fonts |
-| Testing | Vitest + fast-check (146 tests) |
+| Testing | Vitest + fast-check (160 tests) |
 | Persistence | `localStorage` for player state (no backend) |
 | Crowd aggregate | Vercel serverless function + Upstash Redis (env-configured); Semantic Prior fallback offline |
 
