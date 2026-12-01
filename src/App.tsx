@@ -9,7 +9,7 @@ import {
   formatCountdown,
 } from './lib/date'
 import { applyVote, todayRecord } from './lib/game'
-import { liveCrowdProvider, postVote } from './lib/liveCrowd'
+import { liveCrowdProvider, semanticPriorProvider } from './lib/liveCrowd'
 import { controversyWhisper } from './lib/controversy'
 import { toggleAmbience } from './lib/ambience'
 import type { VerdictState } from './lib/game'
@@ -32,9 +32,6 @@ function App() {
     formatCountdown(msUntilNextMidnightUTC()),
   )
   const [tab, setTab] = useState<Tab>('play')
-  // Bumped when the live crowd aggregate lands, so boundary-layer UI
-  // (e.g. Verdi's controversy tell) re-renders with the freshest split.
-  const [, setLiveTick] = useState(0)
   // Optional generated ambience (Req 12.5) — silent unless toggled on.
   const [ambienceOn, setAmbienceOn] = useState(false)
   const handleAmbienceToggle = useCallback(() => {
@@ -51,27 +48,23 @@ function App() {
 
   const dilemma = todaysDilemma()
 
-  // Prefetch today's real crowd aggregate at the app boundary (Req 11).
-  // Failure is silent: the provider keeps serving the Semantic Prior.
-  useEffect(() => {
-    let alive = true
-    void liveCrowdProvider.prefetch(dilemma.id).then(() => {
-      if (alive) setLiveTick((t) => t + 1)
-    })
-    return () => {
-      alive = false
-    }
-  }, [dilemma.id])
-
+  // Blind vote, enforced at the network layer (audit fix, 1 Dec):
+  // NOTHING is fetched when this page loads. The first network call the
+  // client ever makes is the player's own vote (commitVote below), and
+  // the aggregate arrives only as that POST's response — after commit.
   const handleVote = useCallback(
     (choice: 'A' | 'B') => {
-      const v = applyVote(choice, utcToday(), liveCrowdProvider)
-      const next = recordPlay(v.record)
-      setVerdict(v)
-      setPlayerState(next)
-      // Fire-and-forget: the real aggregate learns from this vote, but the
-      // local verdict never waits on the network (Req 11.6).
-      postVote(dilemma.id, choice)
+      void (async () => {
+        // Commit first (strict 2 s budget inside the provider): the
+        // response carries the real aggregate including this vote. Any
+        // failure leaves the provider on the Semantic Prior, and the
+        // local verdict proceeds exactly the same (Req 11.5).
+        await liveCrowdProvider.commitVote(dilemma.id, choice)
+        const v = applyVote(choice, utcToday(), liveCrowdProvider)
+        const next = recordPlay(v.record)
+        setVerdict(v)
+        setPlayerState(next)
+      })()
     },
     [dilemma.id],
   )
@@ -142,7 +135,7 @@ function App() {
           <DilemmaCard
             dilemma={dilemma}
             onVote={handleVote}
-            whisper={controversyWhisper(liveCrowdProvider.getSplit(dilemma.id))}
+            whisper={controversyWhisper(semanticPriorProvider.getSplit(dilemma.id))}
           />
         )
       ) : tab === 'yesterday' ? (

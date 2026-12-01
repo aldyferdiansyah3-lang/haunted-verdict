@@ -11,14 +11,18 @@
  *   - mergeWithPrior: Bayesian smoothing. The prior counts as PRIOR_WEIGHT
  *     pseudo-votes; real votes add on top, so the split shifts monotonically
  *     as real players vote and can never collapse to 100–0 on vote #1.
- *   - LiveCrowdProvider: serves merge(prior, real aggregate) once a prefetch
- *     of the real aggregate lands in its cache; before that — or after any
- *     fetch failure — it serves the pure prior. addVote never mutates the
+ *   - LiveCrowdProvider: serves merge(prior, real aggregate) once the
+ *     player's own vote has been committed and the endpoint's aggregate
+ *     has landed in its cache; before that — or after any network
+ *     failure — it serves the pure prior. addVote never mutates the
  *     cache; it returns the current split plus the player's vote, exactly
  *     like the seeded provider's contract.
- *   - fetchLiveSplit / postVote: the only network surface. Strict timeout,
- *     every failure degrades silently to the prior. postVote is
- *     fire-and-forget and is called by the app AFTER the local verdict.
+ *   - postVoteAndAggregate: the ONLY network surface, by design. There is
+ *     deliberately no read path: no tally can be fetched before a vote
+ *     exists, so the blind vote (Requirement 2.1) holds at the network
+ *     layer too, not just in the DOM. Verdi's pre-vote whisper is
+ *     computed from the Semantic Prior alone. Strict timeout; every
+ *     failure degrades silently to the prior.
  *
  * The seeded provider in crowd.ts remains the deterministic test oracle for
  * the pure core (Properties 1–7 run against it unchanged). The production
@@ -122,46 +126,48 @@ function isValidSplit(x: unknown): x is CrowdSplit {
   )
 }
 
+export interface VoteCommitResult {
+  /** The real aggregate AFTER this vote was recorded. */
+  aggregate: CrowdSplit
+  /** False when the endpoint deduplicated this vote (not re-counted). */
+  counted: boolean
+}
+
 /**
- * Fetches the real vote aggregate for a dilemma.
- * Returns null on ANY failure (offline, timeout, HTTP error, bad payload) —
- * callers treat null as "use the prior".
+ * Commits the player's vote and returns the updated real aggregate.
+ * This POST is the first — and only — network call the client ever
+ * makes: it happens because the player voted, never before.
+ * Returns null on ANY failure (offline, timeout, HTTP error, bad
+ * payload) — callers treat null as "use the prior".
  */
-export async function fetchLiveSplit(
+export async function postVoteAndAggregate(
   dilemmaId: string,
+  choice: 'A' | 'B',
   timeoutMs: number = FETCH_TIMEOUT_MS,
-): Promise<CrowdSplit | null> {
+): Promise<VoteCommitResult | null> {
   try {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeoutMs)
-    const res = await fetch(`${VOTES_ENDPOINT}?id=${encodeURIComponent(dilemmaId)}`, {
+    const res = await fetch(VOTES_ENDPOINT, {
+      method: 'POST',
       signal: ctrl.signal,
-      headers: { accept: 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({ id: dilemmaId, choice }),
     })
     clearTimeout(timer)
     if (!res.ok) return null
     const data: unknown = await res.json()
-    return isValidSplit(data) ? { votesA: data.votesA, votesB: data.votesB } : null
+    if (!isValidSplit(data)) return null
+    const counted = (data as Record<string, unknown>).counted
+    return {
+      aggregate: { votesA: data.votesA, votesB: data.votesB },
+      counted: counted !== false,
+    }
   } catch {
     return null
-  }
-}
-
-/**
- * Submits the player's vote to the aggregate. Fire-and-forget by design
- * (Requirement 11.6): never awaited by the game flow, never throws, and a
- * failure changes nothing about the local verdict.
- */
-export function postVote(dilemmaId: string, choice: 'A' | 'B'): void {
-  try {
-    void fetch(VOTES_ENDPOINT, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: dilemmaId, choice }),
-      keepalive: true,
-    }).catch(() => undefined)
-  } catch {
-    // Network stack unavailable — the local game is unaffected.
   }
 }
 
@@ -170,7 +176,7 @@ export function postVote(dilemmaId: string, choice: 'A' | 'B'): void {
 // ---------------------------------------------------------------------------
 
 export class LiveCrowdProvider implements CrowdProvider {
-  /** Real aggregates by dilemmaId, filled by prefetch(). */
+  /** Real aggregates by dilemmaId, filled ONLY by commitVote(). */
   private realCache = new Map<string, CrowdSplit>()
   private fallback: CrowdProvider
 
@@ -179,14 +185,29 @@ export class LiveCrowdProvider implements CrowdProvider {
   }
 
   /**
-   * Fetches the real aggregate for a dilemma and caches it.
-   * Resolves true when live data arrived; false when the prior stays in
-   * charge. Never rejects.
+   * Commits the player's vote to the endpoint and caches the returned
+   * aggregate. Resolves true when live data landed; false when the prior
+   * stays in charge. Never rejects.
+   *
+   * The returned aggregate already includes this vote when it was
+   * counted, so the cache stores the aggregate MINUS this vote:
+   * applyVote's addVote re-adds exactly one vote, and because the merge
+   * is linear in the real counts the revealed split equals
+   * merge(prior, returned aggregate) either way. When the endpoint
+   * deduplicated the vote (counted === false) the aggregate is cached
+   * untouched.
    */
-  async prefetch(dilemmaId: string): Promise<boolean> {
-    const real = await fetchLiveSplit(dilemmaId)
-    if (real === null) return false
-    this.realCache.set(dilemmaId, real)
+  async commitVote(dilemmaId: string, choice: 'A' | 'B'): Promise<boolean> {
+    const result = await postVoteAndAggregate(dilemmaId, choice)
+    if (result === null) return false
+    const { aggregate, counted } = result
+    const pre = counted
+      ? {
+          votesA: Math.max(0, aggregate.votesA - (choice === 'A' ? 1 : 0)),
+          votesB: Math.max(0, aggregate.votesB - (choice === 'B' ? 1 : 0)),
+        }
+      : aggregate
+    this.realCache.set(dilemmaId, pre)
     return true
   }
 
@@ -195,7 +216,7 @@ export class LiveCrowdProvider implements CrowdProvider {
     return this.realCache.has(dilemmaId)
   }
 
-  /** Directly seed the cache (used by tests and by post-vote refresh). */
+  /** Directly seed the cache (used by tests). */
   setRealAggregate(dilemmaId: string, real: CrowdSplit): void {
     this.realCache.set(dilemmaId, { votesA: real.votesA, votesB: real.votesB })
   }
@@ -215,5 +236,5 @@ export class LiveCrowdProvider implements CrowdProvider {
   }
 }
 
-/** App-wide live provider singleton (the app layer owns prefetching). */
+/** App-wide live provider singleton (the app layer owns committing). */
 export const liveCrowdProvider = new LiveCrowdProvider()

@@ -15,9 +15,10 @@ import {
   LiveCrowdProvider,
   mergeWithPrior,
   semanticPriorSplit,
-  fetchLiveSplit,
-  postVote,
+  semanticPriorProvider,
+  postVoteAndAggregate,
 } from './liveCrowd'
+import { controversyWhisper } from './controversy'
 import { DILEMMAS } from '../data/dilemmas'
 import { priorForContent } from '../data/priors'
 
@@ -147,7 +148,7 @@ describe('LiveCrowdProvider', () => {
     expect(live.getSplit('hv-001')).toEqual(before)
   })
 
-  it('prefetch resolves false (prior stays in charge) when fetch fails', async () => {
+  it('commitVote resolves false (prior stays in charge) when the network fails', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -155,34 +156,59 @@ describe('LiveCrowdProvider', () => {
       }),
     )
     const live = new LiveCrowdProvider()
-    await expect(live.prefetch('hv-001')).resolves.toBe(false)
+    await expect(live.commitVote('hv-001', 'A')).resolves.toBe(false)
     expect(live.hasLiveData('hv-001')).toBe(false)
+    expect(live.getSplit('hv-001')).toEqual(
+      new SemanticPriorProvider().getSplit('hv-001'),
+    )
   })
 
-  it('prefetch caches a valid aggregate', async () => {
+  it('commitVote caches the aggregate minus the committed vote, so addVote restores it exactly', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
         ok: true,
-        json: async () => ({ votesA: 7, votesB: 2 }),
+        json: async () => ({ votesA: 8, votesB: 2, counted: true }),
       })),
     )
     const live = new LiveCrowdProvider()
-    await expect(live.prefetch('hv-001')).resolves.toBe(true)
+    await expect(live.commitVote('hv-001', 'A')).resolves.toBe(true)
     expect(live.hasLiveData('hv-001')).toBe(true)
+    const prior = new SemanticPriorProvider().getSplit('hv-001')
+    // The reveal (addVote re-adds the player's vote) must equal the merge
+    // with the aggregate the endpoint actually returned.
+    expect(live.addVote('hv-001', 'A')).toEqual(
+      mergeWithPrior(prior, { votesA: 8, votesB: 2 }),
+    )
+  })
+
+  it('commitVote keeps a deduplicated aggregate untouched (counted: false)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ votesA: 5, votesB: 5, counted: false }),
+      })),
+    )
+    const live = new LiveCrowdProvider()
+    await expect(live.commitVote('hv-001', 'A')).resolves.toBe(true)
+    const prior = new SemanticPriorProvider().getSplit('hv-001')
+    expect(live.getSplit('hv-001')).toEqual(
+      mergeWithPrior(prior, { votesA: 5, votesB: 5 }),
+    )
   })
 })
 
-describe('network surface degradation', () => {
-  it('fetchLiveSplit returns null on HTTP error', async () => {
+describe('postVoteAndAggregate (the only network surface)', () => {
+  it('returns null on HTTP error', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })),
     )
-    await expect(fetchLiveSplit('hv-001')).resolves.toBeNull()
+    await expect(postVoteAndAggregate('hv-001', 'A')).resolves.toBeNull()
   })
 
-  it('fetchLiveSplit returns null on a malformed payload', async () => {
+  it('returns null on a malformed payload', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
@@ -190,10 +216,20 @@ describe('network surface degradation', () => {
         json: async () => ({ votesA: 'many', votesB: -3 }),
       })),
     )
-    await expect(fetchLiveSplit('hv-001')).resolves.toBeNull()
+    await expect(postVoteAndAggregate('hv-001', 'A')).resolves.toBeNull()
   })
 
-  it('fetchLiveSplit returns the aggregate on success', async () => {
+  it('returns null when the network is down', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline')
+      }),
+    )
+    await expect(postVoteAndAggregate('hv-001', 'A')).resolves.toBeNull()
+  })
+
+  it('returns the aggregate on success, counted defaulting to true', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
@@ -201,19 +237,74 @@ describe('network surface degradation', () => {
         json: async () => ({ votesA: 12, votesB: 9 }),
       })),
     )
-    await expect(fetchLiveSplit('hv-001')).resolves.toEqual({
-      votesA: 12,
-      votesB: 9,
+    await expect(postVoteAndAggregate('hv-001', 'A')).resolves.toEqual({
+      aggregate: { votesA: 12, votesB: 9 },
+      counted: true,
     })
   })
 
-  it('postVote never throws, even when the network is down', () => {
+  it('passes a deduplication verdict (counted: false) through untouched', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => {
-        throw new Error('offline')
-      }),
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ votesA: 12, votesB: 9, counted: false }),
+      })),
     )
-    expect(() => postVote('hv-001', 'A')).not.toThrow()
+    await expect(postVoteAndAggregate('hv-001', 'A')).resolves.toEqual({
+      aggregate: { votesA: 12, votesB: 9 },
+      counted: false,
+    })
+  })
+})
+
+describe('blind-vote network integrity (audit fix 2)', () => {
+  it('the whole pre-vote path performs ZERO network calls', () => {
+    const fetchSpy = vi.fn(async () => {
+      throw new Error('network must not be touched before commit')
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+
+    // Everything the pre-vote UI touches: the prior split behind Verdi's
+    // whisper, the whisper itself, and a fresh live provider that has
+    // committed nothing yet.
+    const dilemma = DILEMMAS[0]
+    const whisper = controversyWhisper(
+      semanticPriorProvider.getSplit(dilemma.id),
+    )
+    expect(typeof whisper).toBe('string')
+    expect(whisper).not.toMatch(/\d/)
+
+    const live = new LiveCrowdProvider()
+    expect(live.getSplit(dilemma.id)).toEqual(
+      semanticPriorProvider.getSplit(dilemma.id),
+    )
+    expect(live.hasLiveData(dilemma.id)).toBe(false)
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('the first network call a client ever makes is the vote POST itself', async () => {
+    let seenInit: RequestInit | undefined
+    const fetchSpy = vi.fn(
+      async (_url: string, init?: RequestInit) => {
+        seenInit = init
+        return {
+          ok: true,
+          json: async () => ({ votesA: 1, votesB: 0, counted: true }),
+        }
+      },
+    )
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const live = new LiveCrowdProvider()
+    await live.commitVote('hv-001', 'A')
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(seenInit?.method).toBe('POST')
+    expect(JSON.parse(String(seenInit?.body))).toEqual({
+      id: 'hv-001',
+      choice: 'A',
+    })
   })
 })
