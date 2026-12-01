@@ -83,18 +83,30 @@ function VoteButton({
 }) {
   // Candlelight shroud (Req 12.2): fog covers the option; the light follows
   // the player's pointer/focus and lifts the fog where it rests.
-  const trackLight = (e: React.MouseEvent<HTMLButtonElement>) => {
+  // Touch-friendly (audit fix 5, 1 Dec): driven by POINTER events, not
+  // mouse hover, so tap-and-drag on a touchscreen lifts the shroud too;
+  // `touch-action: none` keeps the drag on the button instead of
+  // scrolling the page mid-gesture.
+  const [lightOn, setLightOn] = useState(false)
+  const trackLight = (e: React.PointerEvent<HTMLButtonElement>) => {
     const el = e.currentTarget
     const r = el.getBoundingClientRect()
     el.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`)
     el.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
+    setLightOn(true)
   }
+  const douseLight = () => setLightOn(false)
 
   return (
     <button
       onClick={onClick}
-      onMouseMove={trackLight}
+      onPointerMove={trackLight}
+      onPointerDown={trackLight}
+      onPointerUp={douseLight}
+      onPointerLeave={douseLight}
+      onPointerCancel={douseLight}
       disabled={disabled}
+      style={{ touchAction: 'none' }}
       className="
         group relative overflow-hidden
         flex items-start gap-3 w-full text-left
@@ -115,6 +127,7 @@ function VoteButton({
         aria-hidden
         className="pointer-events-none absolute inset-0 z-20 bg-midnight/50 group-hover:bg-midnight/20 group-focus:bg-midnight/20 transition-colors duration-300"
         style={{
+          backgroundColor: lightOn ? 'rgba(20,16,31,0.2)' : undefined,
           backgroundImage:
             'radial-gradient(150px circle at var(--mx, 50%) var(--my, 50%), rgba(20,16,31,0) 0%, rgba(20,16,31,0.25) 60%, rgba(20,16,31,0.55) 100%)',
         }}
@@ -124,6 +137,7 @@ function VoteButton({
         aria-hidden
         className="pointer-events-none absolute inset-0 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
         style={{
+          opacity: lightOn ? 1 : undefined,
           backgroundImage:
             'radial-gradient(120px circle at var(--mx, 50%) var(--my, 50%), rgba(255,179,71,0.22) 0%, rgba(255,179,71,0) 70%)',
         }}
