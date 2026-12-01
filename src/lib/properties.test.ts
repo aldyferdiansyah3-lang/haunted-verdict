@@ -11,7 +11,7 @@ import { describe, it, expect } from 'vitest'
 import * as fc from 'fast-check'
 import { daysSinceEpoch, dilemmaIndexForDate, dilemmaForDate } from './date'
 import { baselineSplit, toPercents } from './crowd'
-import { mergeWithPrior, semanticPriorSplit } from './liveCrowd'
+import { mergeWithPrior, semanticPriorSplit, PRIOR_WEIGHT } from './liveCrowd'
 import { priorForContent } from '../data/priors'
 import { applyVote } from './game'
 import { reconcileStreak, nextStreak, nextBestStreak } from './streak'
@@ -383,7 +383,7 @@ describe('Property 8: live crowd aggregation', () => {
     )
   })
 
-  it('with zero real votes the merged percentages match the prior within 1 pp', () => {
+  it('with zero real votes the merged percentages match the prior within half a pseudo-vote', () => {
     fc.assert(
       fc.property(
         fc.constantFrom(...DILEMMAS),
@@ -392,7 +392,12 @@ describe('Property 8: live crowd aggregation', () => {
           const merged = mergeWithPrior(prior, { votesA: 0, votesB: 0 })
           const [mpA] = toPercents(merged.votesA, merged.votesB)
           const [ppA] = toPercents(prior.votesA, prior.votesB)
-          expect(Math.abs(mpA - ppA)).toBeLessThanOrEqual(1)
+          // Bound is set by the prior weight: rescaling to PRIOR_WEIGHT
+          // pseudo-votes rounds each side by at most half a pseudo-vote
+          // (50 / PRIOR_WEIGHT percentage points). At weight 50 that was
+          // 1 pp; at the post-audit weight of 10 it is 5 pp — the honest
+          // price of a prior that real players can actually overturn.
+          expect(Math.abs(mpA - ppA)).toBeLessThanOrEqual(50 / PRIOR_WEIGHT)
         },
       ),
     )
@@ -418,5 +423,33 @@ describe('Property 8: live crowd aggregation', () => {
       DILEMMAS.map((d) => semanticPriorSplit(d).votesA),
     )
     expect(distinct.size).toBeGreaterThanOrEqual(10)
+  })
+
+  // Audit fix 3 (1 Dec): the prior steadies the reveal but must never
+  // outvote the room. Server-side dedup landed first; only then was the
+  // weight lowered to 10 pseudo-votes.
+  it('the prior weight stays small enough for real players to rule (PRIOR_WEIGHT <= 10)', () => {
+    expect(PRIOR_WEIGHT).toBeLessThanOrEqual(10)
+    expect(PRIOR_WEIGHT).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a small bloc of real votes overturns the prior: six unanimous votes flip any bank dilemma', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...DILEMMAS),
+        arbChoice,
+        (dilemma, side) => {
+          const prior = semanticPriorSplit(dilemma)
+          const real =
+            side === 'A' ? { votesA: 6, votesB: 0 } : { votesA: 0, votesB: 6 }
+          const merged = mergeWithPrior(prior, real)
+          if (side === 'A') {
+            expect(merged.votesA).toBeGreaterThan(merged.votesB)
+          } else {
+            expect(merged.votesB).toBeGreaterThan(merged.votesA)
+          }
+        },
+      ),
+    )
   })
 })

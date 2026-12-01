@@ -99,8 +99,12 @@ describe('mergeWithPrior (Bayesian smoothing)', () => {
     const prior = { votesA: 620, votesB: 380 }
     const merged = mergeWithPrior(prior, { votesA: 0, votesB: 0 })
     expect(merged.votesA + merged.votesB).toBe(PRIOR_WEIGHT)
-    // Percentages preserved within rounding (<= 1 pp per side)
-    expect(Math.abs(merged.votesA / PRIOR_WEIGHT - 0.62)).toBeLessThanOrEqual(0.02)
+    // Percentages preserved within rounding: one pseudo-vote is worth
+    // 1/PRIOR_WEIGHT of the total, so the worst-case drift per side is
+    // half a pseudo-vote (0.5 / PRIOR_WEIGHT).
+    expect(Math.abs(merged.votesA / PRIOR_WEIGHT - 0.62)).toBeLessThanOrEqual(
+      0.5 / PRIOR_WEIGHT + 1e-9,
+    )
   })
 
   it('real votes add on top of the prior pseudo-counts', () => {

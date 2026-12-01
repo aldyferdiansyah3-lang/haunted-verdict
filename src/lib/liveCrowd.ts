@@ -38,8 +38,15 @@ import { priorForContent } from '../data/priors'
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Pseudo-vote weight of the Semantic Prior in the Bayesian merge. */
-export const PRIOR_WEIGHT = 50
+/**
+ * Pseudo-vote weight of the Semantic Prior in the Bayesian merge.
+ * Deliberately small (audit fix, 1 Dec): the prior steadies the reveal
+ * but must never outvote the room — a bloc of about five real players
+ * voting together overturns even a 65/35 prior. Server-side dedup (one
+ * vote per IP per dilemma per day, api/votes.js) is what makes a small
+ * weight safe: a single spammer can no longer inflate the aggregate.
+ */
+export const PRIOR_WEIGHT = 10
 
 /** Believable crowd pool the prior is expressed over (display realism). */
 export const PRIOR_POOL = 1000

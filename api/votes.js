@@ -24,7 +24,16 @@
  * configured store the endpoint keeps an ephemeral in-memory tally: still
  * honest on a warm instance, and every client degrades to its local
  * Semantic Prior whenever this endpoint is unreachable (Requirement 11.5).
+ *
+ * Dedup (audit fix, 1 Dec): one vote per (IP, dilemma) per 24 h. On
+ * Redis the claim is an atomic SET NX EX; in memory it is a per-instance
+ * map with the same semantics. A repeat vote is NOT counted again — the
+ * response carries counted: false plus the unchanged aggregate. This is
+ * what makes the client's small prior weight (10 pseudo-votes) safe:
+ * nobody can inflate the aggregate by voting repeatedly.
  */
+
+import { createHash } from 'node:crypto'
 
 const BANK_IDS = new Set(
   Array.from({ length: 50 }, (_, i) => `hv-${String(i + 1).padStart(3, '0')}`),
@@ -106,6 +115,37 @@ function rateLimited(ip, isWrite) {
 }
 
 // ---------------------------------------------------------------------------
+// One vote per (IP, dilemma) per day — server-side dedup
+// ---------------------------------------------------------------------------
+
+const DEDUP_TTL_S = 86_400 // 24 h
+const votedMemory = new Map() // dedup key -> expiry (ms epoch)
+
+function dedupKey(id, ip) {
+  const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 32)
+  return `hv:voted:${id}:${ipHash}`
+}
+
+/**
+ * Claims this (IP, dilemma) pair's one daily vote. Returns true when the
+ * vote may be counted; false when this pair already voted today.
+ * Redis: SET NX EX is atomic. Memory: per-instance best effort, same
+ * semantics on a warm instance.
+ */
+async function claimVote(id, ip) {
+  const key = dedupKey(id, ip)
+  if (!useRestStore) {
+    const now = Date.now()
+    const exp = votedMemory.get(key)
+    if (exp !== undefined && exp > now) return false
+    votedMemory.set(key, now + DEDUP_TTL_S * 1000)
+    return true
+  }
+  const result = await restCommand(['SET', key, '1', 'NX', 'EX', String(DEDUP_TTL_S)])
+  return result === 'OK'
+}
+
+// ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
 
@@ -148,8 +188,11 @@ export default async function handler(req, res) {
       if (rateLimited(ip, true)) {
         return res.status(429).json({ error: 'rate limited' })
       }
-      const agg = await addVote(id, choice)
-      return res.status(200).json({ ...agg, store: storeKind })
+      // Dedup BEFORE counting: a repeat vote from this IP for this
+      // dilemma returns the unchanged aggregate with counted: false.
+      const counted = await claimVote(id, ip)
+      const agg = counted ? await addVote(id, choice) : await getAggregate(id)
+      return res.status(200).json({ ...agg, store: storeKind, counted })
     }
 
     return res.status(405).json({ error: 'method not allowed' })
