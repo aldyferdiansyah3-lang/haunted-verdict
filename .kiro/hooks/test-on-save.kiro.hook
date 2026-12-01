@@ -1,0 +1,1 @@
+{"description":"Run the full test suite whenever a source file is edited and report failures without touching code. Caught regressions during the streak and rounding work.","enabled":true,"name":"Test suite on save","then":{"command":"npm test","cwd":".","type":"runCommand"},"version":"1","when":{"patterns":["src/**/*.ts","src/**/*.tsx"],"type":"fileEdited"}}

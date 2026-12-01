@@ -36,6 +36,26 @@ cheering (majority), consoling (minority).
 Playful-spooky, family-friendly. Jokes live in verdict lines and dilemmas,
 never in instructions or error messages.
 
+## Blind-vote integrity (hard rules — audit fix, 1 Dec 2026)
+
+The blind vote is the product's core promise, and it binds at EVERY
+layer, not just the rendered DOM:
+
+- **Never fetch tallies before commit.** No code path may request the
+  vote aggregate before the player has voted: no prefetch on mount, no
+  background refresh, no "warm-up" GET. The client's first network call
+  is the vote POST itself, and the aggregate arrives only as that POST's
+  response. (This rule exists because a prefetch once leaked raw counts
+  into DevTools → Network while the DOM looked perfectly blind.)
+- **Verdi's whisper reads the Semantic Prior ONLY** — never the live
+  split. The tell may describe how divided the room is expected to be;
+  it must never be evidence about actual votes cast.
+- **No numbers before commit, anywhere**: no percentages, no counts, no
+  bar widths, no aria-labels carrying the split. After the player has
+  voted, the full split is shown — never hide it then.
+
 ## Never
 - Generic purple-gradient "AI app" styling, stock clipart collages, dark
   patterns, or hiding the vote percentages AFTER the player has voted.
+- Fetching or rendering tallies BEFORE the player has voted (see
+  Blind-vote integrity above).

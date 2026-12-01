@@ -221,13 +221,33 @@ genuine read of other people — not of a hash function.
 5. WHEN the endpoint is unreachable or too slow (strict timeout), THE SYSTEM
    SHALL fall back to the local Semantic Prior automatically; the game SHALL
    remain fully playable offline with no loading dead-ends.
-6. THE PLAYER'S vote SHALL be submitted to the endpoint fire-and-forget
-   AFTER the local verdict is computed; a network failure SHALL NOT change
-   the player's record, points, or streak.
+6. THE PLAYER'S vote SHALL be committed to the endpoint as part of the
+   vote action, bounded by the strict timeout in criterion 5; the
+   aggregate returned by that commit SHALL be the aggregate revealed.
+   A network failure SHALL NOT change the player's record, points, or
+   streak — on failure the local verdict SHALL fall back to the Semantic
+   Prior and proceed identically. (Amended 1 Dec 2026: the original
+   fire-and-forget-after-verdict flow, combined with a mount-time
+   prefetch, leaked the tally before the vote — see criterion 8.)
 7. THE pure game core (`applyVote`) SHALL remain synchronous and pure; live
    data SHALL enter only through the CrowdProvider boundary, injected by the
    app layer. The seven original Correctness Properties SHALL keep passing
    unchanged.
+8. BEFORE the player commits a vote, THE SYSTEM SHALL NOT request the
+   vote aggregate over the network — no prefetch, no read path; the
+   client's first network call SHALL be the vote commit itself, and
+   Verdi's controversy tell (Requirement 12.1) SHALL be computed from
+   the Semantic Prior only, never from live votes. (Added 1 Dec 2026,
+   multi-brain audit: the blind vote must hold at the network layer,
+   not only in the DOM.)
+9. THE endpoint SHALL count at most one vote per (IP, dilemma) per 24
+   hours (server-side dedup); a repeat vote SHALL return the unchanged
+   aggregate marked as not counted. Only with dedup in place SHALL the
+   prior's pseudo-count weight be small (10), so a small bloc of real
+   players can overturn it. (Added 1 Dec 2026.)
+10. THE endpoint's aggregate responses SHALL name the active storage
+    adapter (`store: "redis" | "memory"`), so storage claims are
+    verifiable from the responses themselves. (Added 1 Dec 2026.)
 
 ### Requirement 12: Costume as Function (Polish, Dec 2026)
 

@@ -42,29 +42,38 @@ locked by the seven Correctness Properties. The polish is layered AROUND the
   - `SemanticPriorProvider`: a pure local `CrowdProvider` backed by the
     prior table (the offline fallback).
   - `mergeWithPrior(prior, real)`: Bayesian smoothing — the prior counts as
-    `PRIOR_WEIGHT` (50) pseudo-votes; real votes add on top, so the split
+    `PRIOR_WEIGHT` (10) pseudo-votes (lowered from 50 in the 1 Dec audit
+    fix, after server-side dedup landed); real votes add on top, so the split
     shifts monotonically as real votes accumulate.
   - `LiveCrowdProvider`: a `CrowdProvider` whose split is the merged
-    (prior + real aggregate) once a prefetch lands in its cache; before
-    that — or after any fetch failure — it serves the pure prior. `addVote`
-    never mutates the cache; it returns prior/merged + the player's vote.
-  - `fetchLiveSplit` / `postVote`: strict ~2 s timeout, try/catch, and
-    fire-and-forget semantics. All failures degrade to the prior.
+    (prior + real aggregate) once the player's own vote has been committed
+    and the returned aggregate lands in its cache; before that — or after
+    any fetch failure — it serves the pure prior. There is deliberately
+    NO pre-commit read path: nothing fetches a tally before a vote exists.
+    `addVote` never mutates the cache; it returns prior/merged + the
+    player's vote.
+  - `postVoteAndAggregate`: the only network surface — the vote POST,
+    strict ~2 s timeout, try/catch; all failures degrade to the prior.
 - `api/votes.js` — a thin Vercel serverless function (zero npm deps):
   `GET /api/votes?id=hv-001` returns the real aggregate; `POST` records one
   anonymous vote. It validates the dilemma ID against the bank and the
-  choice against {A, B}, rate-limits per IP (best effort), and stores counts
+  choice against {A, B}, rate-limits per IP (best effort), dedups one
+  vote per (IP, dilemma) per 24 h (atomic `SET NX EX` on Redis; the IP is
+  SHA-256 hashed into the key), and stores counts
   in Upstash Redis via its REST API when `KV_REST_API_URL` /
   `KV_REST_API_TOKEN` (or the `UPSTASH_*` pair) are configured; otherwise it
   keeps an ephemeral in-memory tally so the endpoint still answers honestly
-  on a warm instance. No secrets live in the repo — env only.
+  on a warm instance. Every aggregate response names the active store
+  (`store: "redis" | "memory"`). No secrets live in the repo — env only.
 - `src/lib/game.ts` — `applyVote(choice, date, provider?)`: the optional
   provider parameter defaults to the existing seeded singleton, so every
   existing caller and property test behaves identically; the app injects
-  `LiveCrowdProvider` at the boundary (App mount prefetches today's split;
-  the vote handler passes the provider explicitly).
-- Costume-as-function (Requirement 12): `controversy.ts` maps the current
-  split's margin to a qualitative Verdi whisper (side never revealed);
+  `LiveCrowdProvider` at the boundary (the vote handler commits the vote
+  first — bounded by the 2 s timeout — then passes the provider
+  explicitly; nothing is fetched at mount).
+- Costume-as-function (Requirement 12): `controversy.ts` maps the Semantic
+  Prior's margin to a qualitative Verdi whisper (side never revealed —
+  the live split is never consulted before the vote);
   `DilemmaCard` renders the candlelight shroud + wax-seal stamp;
   `CryptArchive` runs past dilemmas as in-memory practice against the prior
   provider (no store access); `share.ts` gains a spoiler-free builder;
