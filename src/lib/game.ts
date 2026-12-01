@@ -1,5 +1,6 @@
 import type { PlayRecord } from '../types'
 import { crowdProvider, toPercents } from './crowd'
+import type { CrowdProvider } from './crowd'
 import { utcToday, dilemmaIndexForDate } from './date'
 import { DILEMMAS } from '../data/dilemmas'
 
@@ -20,9 +21,10 @@ function getDilemmaIdForDate(dateStr: string): string {
 export function applyVote(
   choice: 'A' | 'B',
   dateStr: string = utcToday(),
+  provider: CrowdProvider = crowdProvider,
 ): VerdictState {
   const dilemmaId = getDilemmaIdForDate(dateStr)
-  const split = crowdProvider.addVote(dilemmaId, choice)
+  const split = provider.addVote(dilemmaId, choice)
 
   const [splitA, splitB] = toPercents(split.votesA, split.votesB)
 

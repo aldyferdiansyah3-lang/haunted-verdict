@@ -28,6 +28,48 @@ keeps the app free to host as static files and always playable by judges.
   `YesterdayCard`, `HowToPlay`, `Verdi` (mascot, 3 expressions).
 - Styling follows `.kiro/steering/haunted-ui.md` at all times.
 
+## Polish Architecture (Dec 2026 — Requirements 11 & 12)
+
+The v1 core stays exactly as designed above: pure, synchronous, zero-auth,
+locked by the seven Correctness Properties. The polish is layered AROUND the
+`CrowdProvider` boundary — the seam Requirement 8.3 reserved for a backend:
+
+- `src/data/priors.ts` — the Semantic Prior table: one content-derived
+  majority estimate per dilemma (percent for option A, 35–65), each with a
+  one-line rationale. Authored by reading the dilemma text, never by hashing
+  the ID. This replaces the ID-hash as the player-facing baseline.
+- `src/lib/liveCrowd.ts` —
+  - `SemanticPriorProvider`: a pure local `CrowdProvider` backed by the
+    prior table (the offline fallback).
+  - `mergeWithPrior(prior, real)`: Bayesian smoothing — the prior counts as
+    `PRIOR_WEIGHT` (50) pseudo-votes; real votes add on top, so the split
+    shifts monotonically as real votes accumulate.
+  - `LiveCrowdProvider`: a `CrowdProvider` whose split is the merged
+    (prior + real aggregate) once a prefetch lands in its cache; before
+    that — or after any fetch failure — it serves the pure prior. `addVote`
+    never mutates the cache; it returns prior/merged + the player's vote.
+  - `fetchLiveSplit` / `postVote`: strict ~2 s timeout, try/catch, and
+    fire-and-forget semantics. All failures degrade to the prior.
+- `api/votes.js` — a thin Vercel serverless function (zero npm deps):
+  `GET /api/votes?id=hv-001` returns the real aggregate; `POST` records one
+  anonymous vote. It validates the dilemma ID against the bank and the
+  choice against {A, B}, rate-limits per IP (best effort), and stores counts
+  in Upstash Redis via its REST API when `KV_REST_API_URL` /
+  `KV_REST_API_TOKEN` (or the `UPSTASH_*` pair) are configured; otherwise it
+  keeps an ephemeral in-memory tally so the endpoint still answers honestly
+  on a warm instance. No secrets live in the repo — env only.
+- `src/lib/game.ts` — `applyVote(choice, date, provider?)`: the optional
+  provider parameter defaults to the existing seeded singleton, so every
+  existing caller and property test behaves identically; the app injects
+  `LiveCrowdProvider` at the boundary (App mount prefetches today's split;
+  the vote handler passes the provider explicitly).
+- Costume-as-function (Requirement 12): `controversy.ts` maps the current
+  split's margin to a qualitative Verdi whisper (side never revealed);
+  `DilemmaCard` renders the candlelight shroud + wax-seal stamp;
+  `CryptArchive` runs past dilemmas as in-memory practice against the prior
+  provider (no store access); `share.ts` gains a spoiler-free builder;
+  `ambience.ts` generates optional Web Audio atmosphere, off by default.
+
 ## Data Models
 
     interface Dilemma { id: string; question: string; optionA: string;
@@ -67,16 +109,28 @@ keeps the app free to host as static files and always playable by judges.
 5. Displayed percentages are integers in [0, 100] summing to exactly 100.
 6. A dilemma ID's baseline is stable and each side stays within 35–65%.
 7. Rival scores are non-decreasing over time and include no future days.
+8. Live crowd aggregation: merging a Semantic Prior with any multiset of
+   real votes yields integer percentages in [0, 100] summing to exactly
+   100; adding a real vote for a side never decreases that side's count;
+   with no real votes the merged split equals the prior; and the prior is a
+   function of dilemma CONTENT (re-keying a dilemma's ID does not change
+   its prior, while different content may carry a different prior).
 
 ## Error Handling
 
 - Missing/corrupt localStorage → fresh PlayerState, no crash (Requirement 7.3).
 - Share falls back to clipboard when Web Share API is unavailable.
-- All game logic is pure and synchronous; there are no network failure modes
-  in v1.
+- v1 game logic is pure and synchronous; there are no network failure modes
+  in the core. The polish layer adds exactly one network surface (the votes
+  endpoint) and every failure mode of it — timeout, HTTP error, malformed
+  payload, offline — degrades to the local Semantic Prior with the game
+  fully playable (Requirement 11.5).
 
 ## Testing Strategy
 
 - Unit tests for date/rotation, baseline band, scoring, streak rules.
 - Property-based tests (fast-check) for the seven Correctness Properties,
   run via the project's test script and the on-save agent hook.
+- Polish: unit tests for prior/merge/fetch-fallback behaviour plus
+  Property 8 (aggregation invariance + anti-hash content-keying) in the same
+  fast-check suite — eight properties total.

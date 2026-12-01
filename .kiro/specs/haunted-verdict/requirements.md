@@ -193,3 +193,63 @@ game feels like a memorable Halloween experience rather than a generic poll.
 3. THE SYSTEM SHALL animate the verdict reveal (growing split bars) and the
    candle flicker, using gentle motion only — no jump scares and no flashing.
 4. THE SYSTEM SHALL remain fully usable on a narrow mobile viewport.
+
+### Requirement 11: Live Crowd Aggregation (Polish, Dec 2026)
+
+**User Story:** As a player, I want the crowd split to come from real human
+votes informed by the dilemma's content, so that calling the majority is a
+genuine read of other people — not of a hash function.
+
+#### Acceptance Criteria
+
+1. THE SYSTEM SHALL ship a Semantic Prior for every dilemma in the Dilemma
+   Bank: an estimated majority split derived from the dilemma's CONTENT
+   (question and both options), stored as data. The prior SHALL NOT be
+   derived from the dilemma's ID.
+2. WHEN two dilemmas have different content, THE SYSTEM SHALL be capable of
+   assigning them different Semantic Priors; WHEN a dilemma's content changes,
+   its prior SHALL be re-estimated from the new content.
+3. THE SYSTEM SHALL expose a thin serverless votes endpoint that accepts one
+   anonymous vote (dilemma ID + choice A/B) and returns the aggregate of real
+   votes per dilemma. THE SYSTEM SHALL validate the dilemma ID against the
+   Dilemma Bank and the choice against {A, B}, and SHALL reject anything
+   else. No account or login SHALL be required (zero-auth is preserved).
+4. WHEN the endpoint is reachable, THE SYSTEM SHALL combine real votes with
+   the Semantic Prior using Bayesian smoothing (the prior acts as a fixed
+   pseudo-count weight), so the displayed split moves monotonically with real
+   votes and never collapses to 100–0 on the first vote of a day.
+5. WHEN the endpoint is unreachable or too slow (strict timeout), THE SYSTEM
+   SHALL fall back to the local Semantic Prior automatically; the game SHALL
+   remain fully playable offline with no loading dead-ends.
+6. THE PLAYER'S vote SHALL be submitted to the endpoint fire-and-forget
+   AFTER the local verdict is computed; a network failure SHALL NOT change
+   the player's record, points, or streak.
+7. THE pure game core (`applyVote`) SHALL remain synchronous and pure; live
+   data SHALL enter only through the CrowdProvider boundary, injected by the
+   app layer. The seven original Correctness Properties SHALL keep passing
+   unchanged.
+
+### Requirement 12: Costume as Function (Polish, Dec 2026)
+
+**User Story:** As a player, I want the haunted elements to change how I
+play — not just how the page looks — so the costume earns its place.
+
+#### Acceptance Criteria
+
+1. BEFORE the player votes, Verdi SHALL whisper a "controversy tell": a
+   qualitative hint of how divided the crowd is (derived from the current
+   split's margin) that NEVER reveals which side is ahead and NEVER shows
+   numbers (Requirement 2.1 still holds).
+2. THE SYSTEM SHALL shroud the vote options in candlelight fog that lifts
+   where the player's pointer or focus rests, reinforcing that the vote is
+   blind; WHEN the player locks a choice, THE SYSTEM SHALL stamp a wax-seal
+   animation on the chosen option before the reveal.
+3. THE SYSTEM SHALL provide a Crypt Archive: past dilemmas presented as
+   tombstones that the player may open in a practice mode. Practice SHALL
+   run entirely in memory and SHALL NOT read or write the daily Play
+   Records, points, or Candle Streak.
+4. AFTER the verdict is revealed, THE SYSTEM SHALL offer a spoiler-free
+   share text (Wordle-style): date, result emoji, points, and streak only —
+   no dilemma text, no chosen option, no percentages.
+5. THE SYSTEM SHALL offer an optional ambience toggle (Web Audio, generated
+   in-browser, no audio assets) that is silent by default.

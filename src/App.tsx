@@ -9,6 +9,7 @@ import {
   formatCountdown,
 } from './lib/date'
 import { applyVote, todayRecord } from './lib/game'
+import { liveCrowdProvider, postVote } from './lib/liveCrowd'
 import type { VerdictState } from './lib/game'
 import type { PlayerState } from './types'
 import { DilemmaCard } from './components/DilemmaCard'
@@ -28,6 +29,9 @@ function App() {
     formatCountdown(msUntilNextMidnightUTC()),
   )
   const [tab, setTab] = useState<Tab>('play')
+  // Bumped when the live crowd aggregate lands, so boundary-layer UI
+  // (e.g. Verdi's controversy tell) re-renders with the freshest split.
+  const [, setLiveTick] = useState(0)
 
   // Live countdown to next midnight UTC (Req 1.4)
   useEffect(() => {
@@ -37,14 +41,32 @@ function App() {
     return () => clearInterval(id)
   }, [])
 
-  const handleVote = useCallback((choice: 'A' | 'B') => {
-    const v = applyVote(choice, utcToday())
-    const next = recordPlay(v.record)
-    setVerdict(v)
-    setPlayerState(next)
-  }, [])
-
   const dilemma = todaysDilemma()
+
+  // Prefetch today's real crowd aggregate at the app boundary (Req 11).
+  // Failure is silent: the provider keeps serving the Semantic Prior.
+  useEffect(() => {
+    let alive = true
+    void liveCrowdProvider.prefetch(dilemma.id).then(() => {
+      if (alive) setLiveTick((t) => t + 1)
+    })
+    return () => {
+      alive = false
+    }
+  }, [dilemma.id])
+
+  const handleVote = useCallback(
+    (choice: 'A' | 'B') => {
+      const v = applyVote(choice, utcToday(), liveCrowdProvider)
+      const next = recordPlay(v.record)
+      setVerdict(v)
+      setPlayerState(next)
+      // Fire-and-forget: the real aggregate learns from this vote, but the
+      // local verdict never waits on the network (Req 11.6).
+      postVote(dilemma.id, choice)
+    },
+    [dilemma.id],
+  )
   const todayRec = todayRecord(playerState.history)
   const hasVoted = verdict !== null || todayRec !== null
 

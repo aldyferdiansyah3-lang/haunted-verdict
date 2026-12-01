@@ -63,3 +63,44 @@
     live URL on desktop and mobile.
   - Finalize `README.md` (what it is, how to run locally, how Kiro was used).
   - _Requirements: 10.4_
+
+## Polish Plan (Dec 2026 — post-submission improvement window)
+
+- [x] 12. Semantic Prior table
+  - Content-derived majority estimate (percent A, 35–65) + one-line rationale
+    for all 50 dilemmas, drafted by reading the dilemma text (dilemma-writer
+    analysis pass) and stored as `src/data/priors.ts`. No ID hashing.
+  - _Requirements: 11.1, 11.2_
+
+- [x] 13. LiveCrowdProvider + votes endpoint
+  - `src/lib/liveCrowd.ts`: SemanticPriorProvider, Bayesian merge
+    (prior = 50 pseudo-votes), LiveCrowdProvider with prefetch cache,
+    strict-timeout fetch, fire-and-forget post, total fallback to prior.
+  - `api/votes.js`: thin serverless endpoint; bank/choice validation,
+    best-effort rate limit, Upstash REST store when env is configured,
+    in-memory tally otherwise. Zero-auth preserved.
+  - `applyVote` gains an optional provider parameter (default unchanged);
+    App prefetches today's split and injects the live provider.
+  - _Requirements: 11.3–11.7_
+
+- [x] 14. Property 8 + live-crowd unit tests
+  - fast-check: aggregation invariance, monotonicity, prior fallback,
+    content-keyed (anti-hash) priors. All seven original properties stay
+    green, unmodified.
+  - _Requirements: 11.4, 11.5_
+
+- [ ] 15. Costume as function
+  - Verdi controversy tell (margin → qualitative whisper, side never
+    revealed, no numbers pre-vote); candlelight shroud + wax-seal stamp on
+    the vote card; Crypt Archive (in-memory practice, store untouched);
+    spoiler-free Wordle-style share; optional Web Audio ambience toggle,
+    silent by default.
+  - _Requirements: 12.1–12.5, 2.1_
+
+- [ ] 16. MCP integration + audit
+  - Playwright MCP configured in `.kiro/mcp.json` (no secrets) and used to
+    audit the pre-vote DOM: no percentages, counts, or split hints may
+    render before voting (Requirement 2.1). Findings logged in
+    `.kiro/mcp-audit.md`. Six of six Kiro features now exercised.
+  - _Requirements: 2.1_
+

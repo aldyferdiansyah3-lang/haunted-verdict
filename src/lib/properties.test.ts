@@ -11,6 +11,8 @@ import { describe, it, expect } from 'vitest'
 import * as fc from 'fast-check'
 import { daysSinceEpoch, dilemmaIndexForDate, dilemmaForDate } from './date'
 import { baselineSplit, toPercents } from './crowd'
+import { mergeWithPrior, semanticPriorSplit } from './liveCrowd'
+import { priorForContent } from '../data/priors'
 import { applyVote } from './game'
 import { reconcileStreak, nextStreak, nextBestStreak } from './streak'
 import { RIVALS, rivalScore, LAUNCH_DATE } from './rivals'
@@ -325,5 +327,96 @@ describe('Property 7: rival scores', () => {
       ),
       { numRuns: 50 },
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Property 8 — Live crowd aggregation (Requirement 11.4, 11.5)
+// Merging a Semantic Prior with any multiset of real votes stays a valid
+// split; real votes move it monotonically; the prior is keyed by CONTENT.
+// ---------------------------------------------------------------------------
+
+describe('Property 8: live crowd aggregation', () => {
+  const arbSplit = fc.record({
+    votesA: fc.integer({ min: 0, max: 10_000 }),
+    votesB: fc.integer({ min: 0, max: 10_000 }),
+  })
+
+  it('merged split always yields integer percentages in [0,100] summing to 100', () => {
+    fc.assert(
+      fc.property(arbSplit, arbSplit, (prior, real) => {
+        fc.pre(prior.votesA + prior.votesB > 0)
+        const merged = mergeWithPrior(prior, real)
+        const [pA, pB] = toPercents(merged.votesA, merged.votesB)
+        expect(pA + pB).toBe(100)
+        expect(pA).toBeGreaterThanOrEqual(0)
+        expect(pA).toBeLessThanOrEqual(100)
+        expect(pB).toBeGreaterThanOrEqual(0)
+        expect(pB).toBeLessThanOrEqual(100)
+      }),
+    )
+  })
+
+  it('adding real votes for a side increases that side by exactly that many, other side unchanged', () => {
+    fc.assert(
+      fc.property(
+        arbSplit,
+        arbSplit,
+        fc.integer({ min: 1, max: 500 }),
+        arbChoice,
+        (prior, real, extra, side) => {
+          fc.pre(prior.votesA + prior.votesB > 0)
+          const before = mergeWithPrior(prior, real)
+          const after = mergeWithPrior(prior, {
+            votesA: real.votesA + (side === 'A' ? extra : 0),
+            votesB: real.votesB + (side === 'B' ? extra : 0),
+          })
+          if (side === 'A') {
+            expect(after.votesA).toBe(before.votesA + extra)
+            expect(after.votesB).toBe(before.votesB)
+          } else {
+            expect(after.votesB).toBe(before.votesB + extra)
+            expect(after.votesA).toBe(before.votesA)
+          }
+        },
+      ),
+    )
+  })
+
+  it('with zero real votes the merged percentages match the prior within 1 pp', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...DILEMMAS),
+        (dilemma) => {
+          const prior = semanticPriorSplit(dilemma)
+          const merged = mergeWithPrior(prior, { votesA: 0, votesB: 0 })
+          const [mpA] = toPercents(merged.votesA, merged.votesB)
+          const [ppA] = toPercents(prior.votesA, prior.votesB)
+          expect(Math.abs(mpA - ppA)).toBeLessThanOrEqual(1)
+        },
+      ),
+    )
+  })
+
+  it('the prior follows content, not ID (anti-hash): renaming an ID changes nothing', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...DILEMMAS),
+        fc.string({ minLength: 1, maxLength: 12 }),
+        (dilemma, suffix) => {
+          const renamed = { ...dilemma, id: `${dilemma.id}-${suffix}` }
+          expect(semanticPriorSplit(renamed)).toEqual(semanticPriorSplit(dilemma))
+          const p = priorForContent(dilemma.question, dilemma.optionA, dilemma.optionB)
+          expect(p).not.toBeNull()
+        },
+      ),
+    )
+  })
+
+  it('different content may carry a different prior: the bank is not one constant split', () => {
+    const distinct = new Set(
+      DILEMMAS.map((d) => semanticPriorSplit(d).votesA),
+    )
+    expect(distinct.size).toBeGreaterThanOrEqual(10)
   })
 })
