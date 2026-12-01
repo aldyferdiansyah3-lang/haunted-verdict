@@ -202,3 +202,6 @@ repo. The suite now runs **160 tests, all green**.
 ## License
 
 MIT © Aldi Ferdiansyah 2026 — see [LICENSE](./LICENSE).
+
+
+Catatan: redeploy 1 Des 2026 — menerapkan kredensial REST Upstash untuk KV_REST_API_URL dan KV_REST_API_TOKEN.
