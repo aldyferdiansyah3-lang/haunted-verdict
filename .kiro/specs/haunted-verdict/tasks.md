@@ -89,7 +89,7 @@
     green, unmodified.
   - _Requirements: 11.4, 11.5_
 
-- [ ] 15. Costume as function
+- [x] 15. Costume as function
   - Verdi controversy tell (margin → qualitative whisper, side never
     revealed, no numbers pre-vote); candlelight shroud + wax-seal stamp on
     the vote card; Crypt Archive (in-memory practice, store untouched);

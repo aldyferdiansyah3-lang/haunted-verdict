@@ -38,6 +38,11 @@ const config: Config = {
           '80%':  { opacity: '0.4' },
           '100%': { opacity: '0', transform: 'translateY(-120px) scale(0.4)' },
         },
+        'seal-stamp': {
+          '0%':   { transform: 'scale(1.8) rotate(-20deg)', opacity: '0' },
+          '60%':  { transform: 'scale(0.94) rotate(-11deg)', opacity: '1' },
+          '100%': { transform: 'scale(1) rotate(-12deg)', opacity: '1' },
+        },
       },
       animation: {
         flicker: 'flicker 1.8s ease-in-out infinite',
@@ -47,6 +52,7 @@ const config: Config = {
         'ember-3': 'ember-rise 4s ease-out 2.6s infinite',
         'ember-4': 'ember-rise 5s ease-out 0.7s infinite',
         'ember-5': 'ember-rise 5s ease-out 2.1s infinite',
+        'seal-stamp': 'seal-stamp 0.3s ease-out forwards',
       },
     },
   },

@@ -43,6 +43,70 @@ export function buildShareText(dilemma: Dilemma, record: PlayRecord): string {
 }
 
 // ---------------------------------------------------------------------------
+// Spoiler-free share (Requirement 12.4) — Wordle-style
+// ---------------------------------------------------------------------------
+
+/**
+ * Builds a spoiler-free share text: date, result, points, streak — and
+ * NOTHING about the dilemma. No question, no chosen option, no percentages,
+ * so friends who have not played today learn nothing about the crowd.
+ *
+ * Example output:
+ *   🕯️ Haunted Verdict — 2026-10-31
+ *   🎃 I read the crowd! +10 pts
+ *   🔥 Candle streak: 3
+ *   Play at: https://haunted-verdict.vercel.app
+ */
+export function buildSpoilerFreeShareText(record: PlayRecord, streak: number): string {
+  const resultLine =
+    record.result === 'majority'
+      ? '🎃 I read the crowd!'
+      : record.result === 'tie'
+        ? '⚖️ The spirits were split!'
+        : '💀 The crowd fooled me…'
+  const pointsLabel =
+    record.pointsEarned > 0 ? ` +${record.pointsEarned} pts` : ' +0 pts'
+
+  return [
+    `🕯️ Haunted Verdict — ${record.date}`,
+    `${resultLine}${pointsLabel}`,
+    `🔥 Candle streak: ${streak}`,
+    `Play at: https://haunted-verdict.vercel.app`,
+  ].join('\n')
+}
+
+/**
+ * Shares the spoiler-free text (Web Share API where available, clipboard
+ * fallback). Returns which path was taken.
+ */
+export async function shareSpoilerFree(
+  record: PlayRecord,
+  streak: number,
+): Promise<ShareResult> {
+  const text = buildSpoilerFreeShareText(record, streak)
+
+  if (typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      await navigator.share({ title: 'Haunted Verdict', text })
+      return 'shared'
+    } catch {
+      // fall through to clipboard
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return 'copied'
+    } catch {
+      return 'error'
+    }
+  }
+
+  return 'error'
+}
+
+// ---------------------------------------------------------------------------
 // Share action (async, browser-only)
 // ---------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import type { Dilemma, PlayRecord } from '../types'
 import type { VerdictState } from '../lib/game'
-import { shareResult } from '../lib/share'
+import { shareResult, shareSpoilerFree } from '../lib/share'
 import { Verdi, type VerdiMood } from './Verdi'
 
 interface Props {
@@ -9,9 +9,10 @@ interface Props {
   verdict: VerdictState | null
   record: PlayRecord | null
   countdown: string
+  streak?: number
 }
 
-export function ResultPanel({ dilemma, verdict, record, countdown }: Props) {
+export function ResultPanel({ dilemma, verdict, record, countdown, streak = 0 }: Props) {
   // Either a fresh verdict (in-memory) or a persisted record (after refresh)
   const splitA = verdict?.splitA ?? record?.splitA ?? 50
   const splitB = verdict?.splitB ?? record?.splitB ?? 50
@@ -56,6 +57,17 @@ export function ResultPanel({ dilemma, verdict, record, countdown }: Props) {
     setTimeout(() => setShareLabel('Share result'), 3000)
   }, [dilemma, activeRecord])
 
+  // Spoiler-free share (Req 12.4): no dilemma, no choice, no percentages.
+  const [spoilerLabel, setSpoilerLabel] = useState('Share spoiler-free 🕯️')
+  const handleSpoilerFreeShare = useCallback(async () => {
+    if (!activeRecord) return
+    const outcome = await shareSpoilerFree(activeRecord, streak)
+    if (outcome === 'shared') setSpoilerLabel('Shared! 👻')
+    else if (outcome === 'copied') setSpoilerLabel('Copied — no spoilers! 📋')
+    else setSpoilerLabel('Could not share')
+    setTimeout(() => setSpoilerLabel('Share spoiler-free 🕯️'), 3000)
+  }, [activeRecord, streak])
+
   return (
     <div className="bg-crypt-purple rounded-2xl p-6 md:p-8 shadow-lg w-full max-w-xl mx-auto">
       {/* Verdi reacts to the verdict (Req 10.2) */}
@@ -88,6 +100,20 @@ export function ResultPanel({ dilemma, verdict, record, countdown }: Props) {
         "
       >
         {shareLabel}
+      </button>
+
+      {/* Spoiler-free share (Req 12.4) — safe to post before friends play */}
+      <button
+        onClick={handleSpoilerFreeShare}
+        className="
+          mt-3 w-full py-2.5 rounded-xl font-sans text-sm
+          bg-midnight text-fog-grey border border-fog-grey/30
+          hover:text-ghost-white hover:border-candlelight/60
+          transition-colors duration-150
+          focus:outline-none focus:ring-2 focus:ring-candlelight
+        "
+      >
+        {spoilerLabel}
       </button>
 
       <p className="text-center text-fog-grey text-sm mt-4">

@@ -10,6 +10,8 @@ import {
 } from './lib/date'
 import { applyVote, todayRecord } from './lib/game'
 import { liveCrowdProvider, postVote } from './lib/liveCrowd'
+import { controversyWhisper } from './lib/controversy'
+import { toggleAmbience } from './lib/ambience'
 import type { VerdictState } from './lib/game'
 import type { PlayerState } from './types'
 import { DilemmaCard } from './components/DilemmaCard'
@@ -18,9 +20,10 @@ import { Header, BestStreakPill } from './components/Header'
 import { Leaderboard } from './components/Leaderboard'
 import { YesterdayCard } from './components/YesterdayCard'
 import { HowToPlay } from './components/HowToPlay'
+import { CryptArchive } from './components/CryptArchive'
 import { Atmosphere } from './components/Atmosphere'
 
-type Tab = 'play' | 'leaderboard' | 'yesterday' | 'how'
+type Tab = 'play' | 'leaderboard' | 'yesterday' | 'crypt' | 'how'
 
 function App() {
   const [playerState, setPlayerState] = useState<PlayerState>(() => loadState())
@@ -32,6 +35,11 @@ function App() {
   // Bumped when the live crowd aggregate lands, so boundary-layer UI
   // (e.g. Verdi's controversy tell) re-renders with the freshest split.
   const [, setLiveTick] = useState(0)
+  // Optional generated ambience (Req 12.5) — silent unless toggled on.
+  const [ambienceOn, setAmbienceOn] = useState(false)
+  const handleAmbienceToggle = useCallback(() => {
+    setAmbienceOn(toggleAmbience())
+  }, [])
 
   // Live countdown to next midnight UTC (Req 1.4)
   useEffect(() => {
@@ -109,8 +117,14 @@ function App() {
         <TabButton active={tab === 'leaderboard'} onClick={() => setTab('leaderboard')}>
           💀 Leaderboard
         </TabButton>
+        <TabButton active={tab === 'crypt'} onClick={() => setTab('crypt')}>
+          🪦 Crypt Archive
+        </TabButton>
         <TabButton active={tab === 'how'} onClick={() => setTab('how')}>
           ❓ How to Play
+        </TabButton>
+        <TabButton active={ambienceOn} onClick={handleAmbienceToggle}>
+          {ambienceOn ? '🔊 Ambience on' : '🔇 Ambience'}
         </TabButton>
       </nav>
 
@@ -122,14 +136,21 @@ function App() {
             verdict={verdict}
             record={todayRec}
             countdown={countdown}
+            streak={playerState.currentStreak}
           />
         ) : (
-          <DilemmaCard dilemma={dilemma} onVote={handleVote} />
+          <DilemmaCard
+            dilemma={dilemma}
+            onVote={handleVote}
+            whisper={controversyWhisper(liveCrowdProvider.getSplit(dilemma.id))}
+          />
         )
       ) : tab === 'yesterday' ? (
         <YesterdayCard dilemma={yesterdayDilemma} record={yesterdayRec} />
       ) : tab === 'leaderboard' ? (
         <Leaderboard state={playerState} />
+      ) : tab === 'crypt' ? (
+        <CryptArchive />
       ) : (
         <HowToPlay />
       )}
