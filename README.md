@@ -174,7 +174,12 @@ spec first, then implemented. A custom-agent analysis pass produced the
 Semantic Prior table from the dilemmas' text. **Playwright MCP**
 (`.kiro/mcp.json`) audited the rendered DOM against the blind-vote
 requirement — online and offline scenarios, 25/25 checks, logged in
-`.kiro/mcp-audit.md`. With MCP, all six Kiro features (specs, steering,
+`.kiro/mcp-audit.md`. The 1 Dec audit fixes were spec-first too
+(Requirements 11.8–11.10): the pre-vote tally leak was closed, dedup
+landed before the prior weight dropped, and the hooks in `.kiro/hooks/`
+gained teeth — a prior-guard hook runs Property 8 whenever the dilemma
+bank or the prior table is edited, next to the test-on-save runner.
+With MCP, all six Kiro features (specs, steering,
 hooks, custom agents, MCP, property-based testing) are exercised in this
 repo. The suite now runs **146 tests, all green**.
 
